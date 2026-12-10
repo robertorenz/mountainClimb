@@ -279,9 +279,9 @@ function levels(vid) { return (save.up[vid] = save.up[vid] || { engine: 0, susp:
 /* Difficulty per run. amp: hill height, growth: how fast hills get steeper with distance (higher = faster),
    fuelGap: spacing between fuel cans, burn: fuel use, coins: coin value multiplier. */
 const DIFFS = [
-  { id: 'easy', name: 'Easy', amp: 0.7, growth: 0.7, fuelGap: 0.8, burn: 0.85, coins: 0.75 },
-  { id: 'normal', name: 'Normal', amp: 1, growth: 1, fuelGap: 1, burn: 1, coins: 1 },
-  { id: 'hard', name: 'Hard', amp: 1.3, growth: 1.5, fuelGap: 1.25, burn: 1.15, coins: 1.5 },
+  { id: 'easy', name: 'Easy', amp: 0.7, growth: 0.7, rough: 0.8, ridges: 0, fuelGap: 0.8, burn: 0.85, coins: 0.75 },
+  { id: 'normal', name: 'Normal', amp: 1, growth: 1, rough: 1, ridges: 0, fuelGap: 1, burn: 1, coins: 1 },
+  { id: 'hard', name: 'Hard', amp: 1.35, growth: 1.9, rough: 1.5, ridges: 0.7, fuelGap: 1.4, burn: 1.25, coins: 2 },
 ];
 const diffById = (id) => DIFFS.find((d) => d.id === id) || DIFFS[1];
 // Normal keeps the original key format so bests saved before difficulties existed still count.
@@ -296,7 +296,21 @@ class Terrain {
     this.n = [0, 1];
     this.ensure(120);
   }
-  raw(x) { let h = 0; for (const [wl, amp] of this.st.oct) h += amp * noise1(x / wl, this.st.seed + wl); return h; }
+  /* layered noise; `rough` scales the short-wavelength (bumpy) layers. `ridges` adds sharp crests and kicker
+     bumps on top (Hard), faded in over the first 150 m so the start stays drivable. */
+  raw(x) {
+    const df = this.diff;
+    let h = 0;
+    for (const [wl, amp] of this.st.oct) h += amp * (wl < 30 ? df.rough : 1) * noise1(x / wl, this.st.seed + wl);
+    if (df.ridges) {
+      const fade = smooth(40, 190, x);
+      const r = 1 - Math.abs(noise1(x / 26, this.st.seed + 501));
+      h += df.ridges * fade * 2.2 * r * r;
+      const k = (x / 34) - Math.floor(x / 34), on = hash(Math.floor(x / 34), this.st.seed + 503) > 0.45;
+      if (on) h += df.ridges * fade * 1.3 * smooth(0.55, 0.9, k) * (1 - smooth(0.9, 0.97, k));
+    }
+    return h;
+  }
   gen(x) {
     if (x < -6) return (-6 - x) * 2.5;
     const d = Math.max(0, x - 10);
