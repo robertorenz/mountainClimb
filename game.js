@@ -108,7 +108,9 @@ const UPGRADES = [
 ];
 const MAX_LEVEL = 10;
 const AIR_TILT = 1.12;   // global multiplier on how hard left/right rotate a vehicle in the air
-const GROUND_TILT = 0.75; // lean strength on the ground, as a fraction of the air tilt
+// Ground lean, as a fraction of the torque that lifts one end of the vehicle (1.0 = just balances its weight).
+const GROUND_LEAN_BACK = 1.2; // left / brake: enough to lift the nose
+const GROUND_LEAN_FWD = 0.45; // right / gas: a gentle forward lean that never lifts the rear while accelerating
 const MOTOR_PITCH = 0.25; // how much engine/brake torque pitches the body on the ground (1 = full wheelie physics)
 
 /* Wheel: x,y = suspension anchor in body space; L = spring rest length; the wheel hangs at (x, y - L). */
@@ -349,7 +351,10 @@ class Car {
     this.trMul = 0.8 + 0.02 * lv.susp;
     this.grip = def.grip * (1 + 0.045 * lv.tires) * st.grip;
     this.fuelMax = 100 * (1 + 0.15 * lv.fuel); this.fuel = this.fuelMax;
-    this.air = def.air * AIR_TILT; this.groundTilt = GROUND_TILT;
+    this.air = def.air * AIR_TILT;
+    // angular acceleration that just balances the vehicle's weight about one axle (the torque needed to lift the other end)
+    const xs = def.wheels.map((w) => w.x), total = def.mass + def.wheels.reduce((a, w) => a + w.m, 0);
+    this.liftAcc = (total * st.gravity * (Math.max(...xs) - Math.min(...xs)) * 0.5) / def.inertia;
     const x = 4;
     let lift = 0; for (const w of def.wheels) lift = Math.max(lift, w.r + w.L - w.y);
     this.x = x; this.y = T.heightAt(x) + lift + 0.03; this.a = 0; this.vx = 0; this.vy = 0; this.w = 0;
@@ -404,11 +409,14 @@ class Car {
     }
     this.rpm = nd ? clamp(-om / nd / this.wmax, -1, 1) : 0;
 
-    // --- tilt control: right (gas) leans forward / clockwise, left (brake) leans back.
-    // Full strength in the air, weaker on the ground where suspension and gravity resist it.
-    const tilt = this.air * (airborne ? 1 : this.groundTilt), wCap = airborne ? 6 : 2.5;
-    if (gas && this.w > -wCap) this.w -= tilt * dt;
-    if (brake && this.w < wCap) this.w += tilt * dt;
+    // --- tilt control: right (gas) leans forward / clockwise, left (brake) leans back / counter-clockwise.
+    // In the air: this.air. On the ground the lean is sized against the vehicle's own weight, so left can
+    // lift the nose (GROUND_LEAN_BACK > 1) while gas only leans gently and never lifts the rear when driving.
+    const wCap = airborne ? 6 : 1; // on the ground the lean rotates at most ~57°/s, so a held press stays controllable
+    const fwd = airborne ? this.air : this.liftAcc * GROUND_LEAN_FWD;
+    const back = airborne ? this.air : this.liftAcc * GROUND_LEAN_BACK;
+    if (gas && this.w > -wCap) this.w -= fwd * dt;
+    if (brake && this.w < wCap) this.w += back * dt;
     this.w *= 1 - 0.05 * dt;
     this.vx *= 1 - 0.004 * dt;
 
@@ -1092,7 +1100,7 @@ function settings() {
       <div class="setrow"><span>Gas</span><span><kbd>→</kbd> <kbd>D</kbd> or the right pedal</span></div>
       <div class="setrow"><span>Brake / reverse</span><span><kbd>←</kbd> <kbd>A</kbd> or the left pedal</span></div>
       <div class="setrow"><span>Pause · restart</span><span><kbd>Esc</kbd> · <kbd>R</kbd></span></div>
-      <p style="font-size:14px">Gas leans the vehicle forward and brake leans it back: strongly in the air, gently on the ground. Land a full rotation for a flip bonus.</p>
+      <p style="font-size:14px">In the air, gas tilts forward and brake tilts back. On the ground, brake lifts the nose and gas leans gently forward. Land a full rotation for a flip bonus.</p>
       ${TEST ? `<div class="setrow"><span>Test mode upgrades</span><span style="display:flex;gap:8px"><button class="btn" id="t-max">Max all</button><button class="btn" id="t-zero">Clear all</button></span></div>
       <p style="font-size:14px">Test mode keeps a separate save, so your real progress is untouched. Remove <kbd>?test</kbd> or <kbd>#test</kbd> from the address to leave it.</p>` : ''}`,
     buttons: [
