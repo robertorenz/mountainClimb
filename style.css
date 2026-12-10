@@ -64,6 +64,9 @@ button:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
 .brand svg { width: 40px; height: 27px; }
 .brand h1 { margin: 0; font-size: clamp(20px, 3vw, 28px); font-weight: 800; letter-spacing: -.01em; line-height: 1.05; }
 .test-badge { font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--ink); color: #fff; white-space: nowrap; }
+.view { display: flex; gap: 3px; padding: 4px; background: var(--panel); border-radius: 14px; box-shadow: var(--shadow); }
+.view button { min-height: 36px; min-width: 52px; padding: 0 12px; border-radius: 10px; font-weight: 700; font-size: 15px; color: var(--ink2); }
+.view button[aria-checked="true"] { background: var(--teal); color: #fff; }
 .top-right { display: flex; gap: 10px; align-items: center; }
 
 .sheet {

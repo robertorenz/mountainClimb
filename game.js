@@ -51,7 +51,9 @@ function box(c, x, y, w, h, r, fill) {
 function arcStroke(c, x, y, r, a0, a1, color, lw) { c.beginPath(); c.arc(x, y, r, a0, a1); c.strokeStyle = color; c.lineWidth = lw; c.lineCap = 'round'; c.stroke(); }
 
 /* The driver: torso, arm to the controls, helmeted head centred on (hx, hy). */
+let drawDrivers = true; // the 2.5D body slices turn this off so the driver is drawn once, not smeared
 function driver(c, hx, hy, o = {}) {
+  if (!drawDrivers) return;
   line(c, [hx - 0.14, hy - 0.66, hx - 0.04, hy - 0.26], o.suit || '#f26a21', 0.27);
   if (o.hand) line(c, [hx - 0.03, hy - 0.34, o.hand[0], o.hand[1]], o.arm || '#c9541a', 0.09);
   circle(c, hx, hy, 0.2, '#f0c39c');
@@ -673,6 +675,155 @@ function drawCar(c, car) {
   for (const Wh of car.wheels) drawWheel(c, Wh.x, Wh.y, Wh.r, Wh.phi, car.def.rim);
 }
 
+/* ---- shared ground pieces (world space, y up) */
+function surfPath(T, i0, i1, ox = 0, oy = 0) {
+  ctx.beginPath();
+  for (let i = i0; i <= i1; i++) { const x = T.X0 + i * T.DX + ox, y = T.ys[i] + oy; if (i === i0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+}
+/* the cut-away soil face under the surface line: fill, two strata bands and pebbles */
+function groundFace(T, st, i0, i1, x0, x1, yb) {
+  ctx.beginPath(); ctx.moveTo(T.X0 + i0 * T.DX, yb);
+  for (let i = i0; i <= i1; i++) ctx.lineTo(T.X0 + i * T.DX, T.ys[i]);
+  ctx.lineTo(T.X0 + i1 * T.DX, yb); ctx.closePath(); ctx.fillStyle = st.soil; ctx.fill();
+  ctx.save(); ctx.translate(0, -1.3); surfPath(T, i0, i1); ctx.strokeStyle = st.soilDark; ctx.lineWidth = 1.1; ctx.stroke();
+  ctx.translate(0, -2.4); surfPath(T, i0, i1); ctx.globalAlpha = 0.5; ctx.lineWidth = 0.7; ctx.stroke(); ctx.restore();
+  ctx.fillStyle = 'rgba(0,0,0,.13)';
+  for (let xi = Math.floor(x0); xi < x1; xi++) {
+    for (let k = 0; k < 2; k++) {
+      const px = xi + hash(xi * 3 + k, st.seed), dep = 0.8 + hash(xi * 5 + k, st.seed + 9) * 4.5, r = 0.06 + hash(xi * 7 + k, 3) * 0.1;
+      ctx.beginPath(); ctx.arc(px, T.heightAt(px) - dep, r, 0, TAU); ctx.fill();
+    }
+  }
+}
+/* distance posts every 100 m and the best-distance flag, shifted by (ox, oy) for depth */
+function drawMarkers(w, T, x0, x1, labels, ox, oy) {
+  for (let m = Math.ceil((x0 - w.startX) / 100) * 100; m + w.startX < x1; m += 100) {
+    if (m <= 0) continue;
+    const x = w.startX + m, h = T.heightAt(x), px = x + ox, py = h + oy;
+    box(ctx, px - 0.06, py - 0.2, 0.12, 1.9, 0.03, '#6b4a2b');
+    box(ctx, px - 0.75, py + 1.35, 1.5, 0.6, 0.1, '#f4f6f8');
+    labels.push([px, py + 1.65, m + ' m', '#13212b']);
+  }
+  if (w.best > 5) {
+    const x = w.startX + w.best, h = T.heightAt(x), px = x + ox, py = h + oy;
+    if (x > x0 && x < x1) {
+      line(ctx, [px, py - 0.2, px, py + 2.6], '#2b3238', 0.07);
+      fillPath(ctx, [px, py + 2.6, px + 1.0, py + 2.3, px, py + 2.0], '#13856f');
+      labels.push([px, py + 3.0, 'Best', '#13856f']);
+    }
+  }
+}
+
+/* ============================================================ 2.5D view
+   Same 2D physics; the world gets depth z (metres into the screen) drawn with an oblique projection:
+   a point at depth z is shifted by (z * KX, z * KY). The track is D deep and the vehicle drives in LANE. */
+const D25 = { D: 3.2, KX: 0.42, KY: 0.3, LANE: 1.6, HALF: 0.72 };
+const is25d = () => save.view === '25d';
+const shadeCache = new Map();
+function shade(hex, f) {
+  const q = Math.round(f * 50) / 50, key = hex + q;
+  let v = shadeCache.get(key);
+  if (!v) {
+    const n = parseInt(hex.slice(1), 16), c = (s) => Math.min(255, Math.round(((n >> s) & 255) * q));
+    v = `rgb(${c(16)},${c(8)},${c(0)})`; shadeCache.set(key, v);
+  }
+  return v;
+}
+function drawWorld25(w, st, T, t, x0, x1, yb, labels) {
+  const { D, KX, KY, LANE } = D25, dx = D * KX, dy = D * KY;
+  const i0 = Math.max(0, Math.floor((x0 - dx - T.X0) / T.DX)), i1 = Math.ceil((x1 - T.X0) / T.DX);
+  // scenery stands along the back edge, behind the road
+  for (const d of w.deco) if (d.x > x0 - dx - 3 && d.x < x1 + 3) {
+    const z = D + 0.15 + hash(Math.floor(d.x * 10), 77) * 1.6;
+    ctx.save(); ctx.globalAlpha = 1;
+    drawDeco(ctx, d.kind, d.x + z * KX, T.heightAt(d.x) + z * KY, d.s, st);
+    ctx.restore();
+  }
+  // road top: one quad per terrain segment, lit by its slope
+  const lx = -0.45, ly = 0.89;
+  for (let i = i0; i < i1; i++) {
+    const xa = T.X0 + i * T.DX, ya = T.ys[i], xb = xa + T.DX, yb2 = T.ys[i + 1];
+    const s = (yb2 - ya) / T.DX, inv = 1 / Math.hypot(s, 1);
+    const f = 0.72 + 0.32 * ((-s * lx + ly) * inv);
+    ctx.beginPath(); ctx.moveTo(xa, ya); ctx.lineTo(xb + 0.01, yb2); ctx.lineTo(xb + dx + 0.01, yb2 + dy); ctx.lineTo(xa + dx, ya + dy); ctx.closePath();
+    ctx.fillStyle = shade(st.top, f); ctx.fill();
+  }
+  // wheel ruts and a lighter back lip
+  ctx.save(); ctx.globalAlpha = 0.16; ctx.strokeStyle = '#000'; ctx.lineWidth = 0.28; ctx.lineJoin = 'round';
+  for (const z of [LANE - D25.HALF, LANE + D25.HALF]) { surfPath(T, i0, i1, z * KX, z * KY); ctx.stroke(); }
+  ctx.restore();
+  surfPath(T, i0, i1, dx, dy); ctx.strokeStyle = st.topLight; ctx.lineWidth = 0.08; ctx.stroke();
+  // distance posts at the back of the road
+  drawMarkers(w, T, x0, x1, labels, (D - 0.3) * KX, (D - 0.3) * KY);
+  // coins and fuel in the vehicle's lane
+  ctx.save(); ctx.translate(LANE * KX, LANE * KY);
+  for (const it of w.items) if (!it.got && it.x > x0 - dx && it.x < x1) drawItem(ctx, it, t);
+  ctx.restore();
+  // front soil face and the grass lip along the front edge
+  groundFace(T, st, i0, i1, x0 - dx, x1, yb);
+  surfPath(T, i0, i1); ctx.strokeStyle = shade(st.top, 0.82); ctx.lineWidth = 0.2; ctx.lineJoin = 'round'; ctx.stroke();
+  drawCar25(ctx, w.car);
+}
+function wheelSolid(c, Wh, rim, zBack, zFront, dark) {
+  const { KX, KY } = D25;
+  for (let k = 0; k <= 4; k++) {
+    const z = lerp(zBack, zFront, k / 4);
+    circle(c, Wh.x + z * KX, Wh.y + z * KY, Wh.r, k === 4 ? '#1d2126' : '#121417');
+  }
+  drawWheel(c, Wh.x + zFront * KX, Wh.y + zFront * KY, Wh.r, Wh.phi, dark ? shade(rim, 0.55) : rim);
+  if (dark) circle(c, Wh.x + zFront * KX, Wh.y + zFront * KY, Wh.r, 'rgba(0,0,0,.35)');
+}
+/* The body (without driver) pre-rendered once per vehicle, zoom level and shade, so the 2.5D slices are
+   cheap image stamps. Canvas filters would re-process the whole canvas for every shape and freeze the page. */
+const spriteCache = new Map();
+function bodySprite(def, ppm, dark) {
+  const key = def.id + '|' + ppm + '|' + dark;
+  let s = spriteCache.get(key);
+  if (s) return s;
+  if (spriteCache.size > 48) spriteCache.clear();
+  const xs = [...def.hull.map((p) => p[0]), ...def.crash.map((p) => p[0])];
+  const ys = [...def.hull.map((p) => p[1]), ...def.crash.map((p) => p[1] + p[2])];
+  const minX = Math.min(...xs) - 0.5, maxX = Math.max(...xs) + 0.5, minY = Math.min(...ys) - 0.5, maxY = Math.max(...ys) + 0.6;
+  const cvs = document.createElement('canvas');
+  cvs.width = Math.ceil((maxX - minX) * ppm); cvs.height = Math.ceil((maxY - minY) * ppm);
+  const c = cvs.getContext('2d');
+  c.setTransform(ppm, 0, 0, -ppm, -minX * ppm, maxY * ppm);
+  drawDrivers = false; def.draw(c); drawDrivers = true;
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.globalCompositeOperation = 'source-atop'; c.fillStyle = `rgba(0,0,0,${(1 - dark).toFixed(2)})`; c.fillRect(0, 0, cvs.width, cvs.height);
+  s = { cvs, minX, maxY, w: maxX - minX, h: maxY - minY };
+  spriteCache.set(key, s);
+  return s;
+}
+function drawCar25(c, car) {
+  const { KX, KY, LANE, HALF } = D25, zf = LANE + HALF, zn = LANE - HALF, tw = 0.32;
+  const ca = Math.cos(car.a), sa = Math.sin(car.a), def = car.def;
+  const struts = (z, col) => {
+    for (const Wh of car.wheels) {
+      const ax = car.x + ca * Wh.ax - sa * Wh.ay + z * KX, ay = car.y + sa * Wh.ax + ca * Wh.ay + z * KY;
+      line(c, [ax, ay, Wh.x + z * KX, Wh.y + z * KY], col, Math.max(0.09, Wh.r * 0.22));
+    }
+  };
+  // far side: wheels and struts in shadow
+  struts(zf, '#22272c');
+  for (const Wh of car.wheels) wheelSolid(c, Wh, def.rim, zf + tw, zf, true);
+  // body as stacked image slices, darker towards the back, then the crisp full drawing in front
+  const ppm = clamp(Math.round((cam.s * DPR) / 8) * 8, 24, 160);
+  const back = bodySprite(def, ppm, 0.5), mid = bodySprite(def, ppm, 0.7);
+  const N = 12;
+  for (let k = 0; k < N; k++) {
+    const z = lerp(zf - 0.1, zn + 0.12, k / N), sp = k < N / 2 ? back : mid;
+    c.save(); c.translate(car.x + z * KX, car.y + z * KY); c.rotate(car.a); c.scale(1, -1);
+    c.drawImage(sp.cvs, sp.minX, -sp.maxY, sp.w, sp.h);
+    c.restore();
+  }
+  const zl = zn + 0.12;
+  c.save(); c.translate(car.x + zl * KX, car.y + zl * KY); c.rotate(car.a); def.draw(c); c.restore();
+  // near side: struts and solid tires
+  struts(zn, '#3a424a');
+  for (const Wh of car.wheels) wheelSolid(c, Wh, def.rim, zn + tw, zn, false);
+}
+
 /* scenery props, drawn standing at (x, h) */
 function drawDeco(c, kind, x, h, s, st) {
   c.save(); c.translate(x, h - 0.1); c.scale(s, s);
@@ -769,53 +920,37 @@ function render(now) {
   ctx.translate(W / 2, H / 2); ctx.scale(S, -S); ctx.translate(-cam.x, -cam.y);
   const x0 = cam.x - W / 2 / S - 3, x1 = cam.x + W / 2 / S + 3, yb = cam.y - H / 2 / S - 2;
   T.ensure(x1 + 2);
-  for (const d of w.deco) if (d.x > x0 - 3 && d.x < x1 + 3) drawDeco(ctx, d.kind, d.x, T.heightAt(d.x), d.s, st);
 
-  const i0 = Math.max(0, Math.floor((x0 - T.X0) / T.DX)), i1 = Math.ceil((x1 - T.X0) / T.DX);
-  const surf = () => { ctx.beginPath(); for (let i = i0; i <= i1; i++) { const x = T.X0 + i * T.DX; if (i === i0) ctx.moveTo(x, T.ys[i]); else ctx.lineTo(x, T.ys[i]); } };
-  ctx.beginPath(); ctx.moveTo(T.X0 + i0 * T.DX, yb);
-  for (let i = i0; i <= i1; i++) ctx.lineTo(T.X0 + i * T.DX, T.ys[i]);
-  ctx.lineTo(T.X0 + i1 * T.DX, yb); ctx.closePath(); ctx.fillStyle = st.soil; ctx.fill();
-  ctx.save(); ctx.translate(0, -1.3); surf(); ctx.strokeStyle = st.soilDark; ctx.lineWidth = 1.1; ctx.stroke();
-  ctx.translate(0, -2.4); surf(); ctx.globalAlpha = 0.5; ctx.lineWidth = 0.7; ctx.stroke(); ctx.restore();
-  ctx.fillStyle = 'rgba(0,0,0,.13)';
-  for (let xi = Math.floor(x0); xi < x1; xi++) {
-    for (let k = 0; k < 2; k++) {
-      const px = xi + hash(xi * 3 + k, st.seed), dep = 0.8 + hash(xi * 5 + k, st.seed + 9) * 4.5, r = 0.06 + hash(xi * 7 + k, 3) * 0.1;
-      ctx.beginPath(); ctx.arc(px, T.heightAt(px) - dep, r, 0, TAU); ctx.fill();
-    }
+  const labels = [];
+  if (is25d()) {
+    drawWorld25(w, st, T, t, x0, x1, yb, labels);
+    ctx.restore();
+    drawLabels(w, labels, S, true);
+    return;
   }
+  for (const d of w.deco) if (d.x > x0 - 3 && d.x < x1 + 3) drawDeco(ctx, d.kind, d.x, T.heightAt(d.x), d.s, st);
+  const i0 = Math.max(0, Math.floor((x0 - T.X0) / T.DX)), i1 = Math.ceil((x1 - T.X0) / T.DX);
+  groundFace(T, st, i0, i1, x0, x1, yb);
+  const surf = () => surfPath(T, i0, i1);
   surf(); ctx.strokeStyle = st.top; ctx.lineWidth = 0.5; ctx.lineJoin = 'round'; ctx.stroke();
   ctx.save(); ctx.translate(0, 0.12); surf(); ctx.strokeStyle = st.topLight; ctx.lineWidth = 0.12; ctx.stroke(); ctx.restore();
 
-  // distance posts and best flag
-  const labels = [];
-  for (let m = Math.ceil((x0 - w.startX) / 100) * 100; m + w.startX < x1; m += 100) {
-    if (m <= 0) continue;
-    const x = w.startX + m, h = T.heightAt(x);
-    box(ctx, x - 0.06, h - 0.2, 0.12, 1.9, 0.03, '#6b4a2b');
-    box(ctx, x - 0.75, h + 1.35, 1.5, 0.6, 0.1, '#f4f6f8');
-    labels.push([x, h + 1.65, m + ' m', '#13212b']);
-  }
-  if (w.best > 5) {
-    const x = w.startX + w.best, h = T.heightAt(x);
-    if (x > x0 && x < x1) {
-      line(ctx, [x, h - 0.2, x, h + 2.6], '#2b3238', 0.07);
-      fillPath(ctx, [x, h + 2.6, x + 1.0, h + 2.3, x, h + 2.0], '#13856f');
-      labels.push([x, h + 3.0, 'Best', '#13856f']);
-    }
-  }
+  drawMarkers(w, T, x0, x1, labels, 0, 0);
   for (const it of w.items) if (!it.got && it.x > x0 && it.x < x1) drawItem(ctx, it, t);
   drawCar(ctx, w.car);
   ctx.restore();
+  drawLabels(w, labels, S, false);
+}
 
-  // ---- screen-space labels and popups
+/* ---- screen-space labels and popups */
+function drawLabels(w, labels, S, deep) {
   const toS = (x, y) => [W / 2 + (x - cam.x) * S, H / 2 - (y - cam.y) * S];
+  const po = deep ? D25.LANE : 0;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `700 ${Math.max(11, S * 0.32)}px Rubik, system-ui, sans-serif`;
   for (const [x, y, txt, col] of labels) { const [sx, sy] = toS(x, y); ctx.fillStyle = col; ctx.fillText(txt, sx, sy); }
   for (const p of w.popups) {
-    const [sx, sy] = toS(p.x, p.y);
+    const [sx, sy] = toS(p.x + po * D25.KX, p.y + po * D25.KY);
     const a = 1 - smooth(1.1, 1.8, p.t), yy = sy - p.t * 40;
     ctx.globalAlpha = a;
     ctx.font = '800 22px Rubik, system-ui, sans-serif';
@@ -838,6 +973,7 @@ function updateCamera(dt) {
   let tx, ty;
   if (state === 'menu') { tx = car.x + W * 0.06 / S; ty = car.y - H * 0.14 / S; }
   else { tx = car.x + clamp(car.vx * 0.35, -3, 7) + W * 0.08 / S; ty = car.y + 0.8; }
+  if (is25d()) { tx += D25.LANE * D25.KX; ty += D25.LANE * D25.KY; }
   const k = Math.min(1, dt * 4);
   cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * Math.min(1, dt * 3);
 }
@@ -858,6 +994,7 @@ window.addEventListener('keydown', (e) => {
   if (act) { input[act] = true; e.preventDefault(); }
   else if ((e.code === 'Escape' || e.code === 'KeyP') && state === 'play') pause();
   else if (e.code === 'KeyR' && state === 'play') startRun();
+  else if (e.code === 'KeyV') setView(is25d() ? '2d' : '25d');
   else if ((e.code === 'Enter' || e.code === 'Space') && state === 'menu' && document.activeElement === document.body) { e.preventDefault(); startRun(); }
 });
 window.addEventListener('keyup', (e) => {
@@ -1107,6 +1244,12 @@ function drawVehicleThumb(canvas, d) {
   c.restore();
 }
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => { Sound.click(); tab = b.dataset.tab; renderMenu(); $('#cards').scrollLeft = 0; }));
+function setView(v) {
+  save.view = v; persist();
+  document.querySelectorAll('#view button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.view === (is25d() ? '25d' : '2d'))));
+}
+document.querySelectorAll('#view button').forEach((b) => b.addEventListener('click', () => { Sound.click(); setView(b.dataset.view); }));
+setView(save.view === '25d' ? '25d' : '2d');
 document.querySelectorAll('#diff button').forEach((b) => b.addEventListener('click', () => {
   Sound.click(); save.diff = b.dataset.diff; persist(); buildWorld(); renderMenu();
 }));
@@ -1120,6 +1263,7 @@ function settings() {
       <div class="setrow"><span>Gas</span><span><kbd>↑</kbd> <kbd>W</kbd> or the Gas pedal</span></div>
       <div class="setrow"><span>Brake / reverse</span><span><kbd>↓</kbd> <kbd>S</kbd> or the Brake pedal</span></div>
       <div class="setrow"><span>Tilt back · forward</span><span><kbd>←</kbd> <kbd>A</kbd> · <kbd>→</kbd> <kbd>D</kbd> or the tilt buttons</span></div>
+      <div class="setrow"><span>Switch 2D / 2.5D</span><span><kbd>V</kbd> or the switch on the start screen</span></div>
       <div class="setrow"><span>Pause · restart</span><span><kbd>Esc</kbd> · <kbd>R</kbd></span></div>
       <p style="font-size:14px">Tilt works in the air and on the ground: tilt back to lift the nose into a wheelie, tilt forward to bring it down. Land a full rotation for a flip bonus.</p>
       ${TEST ? `<div class="setrow"><span>Test mode upgrades</span><span style="display:flex;gap:8px"><button class="btn" id="t-max">Max all</button><button class="btn" id="t-zero">Clear all</button></span></div>
@@ -1194,7 +1338,7 @@ if (TEST) {
 }
 
 /* small hook for debugging from the console */
-window.MountainClimb = { get world() { return world; }, get state() { return state; }, save, input, startRun, toMenu };
+window.MountainClimb = { get world() { return world; }, get state() { return state; }, save, input, render, startRun, toMenu };
 
 buildWorld();
 renderMenu();

@@ -22,6 +22,7 @@ Then browse to the printed address. Opening the file directly from disk also wor
 | Brake / reverse | `↓` `S` | Brake pedal |
 | Tilt back (counter-clockwise) | `←` `A` | Tilt back button |
 | Tilt forward (clockwise) | `→` `D` | Tilt forward button |
+| Switch 2D / 2.5D view | `V` | Switch on the start screen |
 | Pause | `Esc` `P` | Pause button |
 | Restart run | `R` | Pause menu |
 | Start from the garage | `Enter` | Drive button |
@@ -46,6 +47,7 @@ It uses a separate save (`mountainclimb.test.v1`), so real progress is never tou
   - Red Canyon (terraced mesas)
   - Glacier Pass (low grip)
   - Lunar Basin (low gravity, craters)
+- **2D or 2.5D view**: pick on the start screen (or press `V`). 2.5D gives the track depth, a lit road surface and solid-looking vehicles; the physics are identical in both views.
 - **Difficulty**: Easy, Normal or Hard for every stage. Hard has steeper hills that ramp up faster, sparser fuel and faster burn, and pays ×1.5 coins. Easy is gentler and pays ×0.75. Best distances are kept per difficulty.
 - **Progression**: four upgrades per vehicle (engine, suspension, tires, fuel tank) with 10 levels each. Best distance is saved per stage and vehicle.
 - **Scoring**: coins in tiers of 5, 25, 100 and 500 that grow with distance, fuel cans spaced further apart as you go, and bonuses for flips and air time.
