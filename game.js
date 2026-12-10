@@ -393,16 +393,17 @@ class Car {
         if (W.om < -0.5) T0 = Math.min(this.brakeT, (-W.om * W.I) / dt);
         else if (W.drive) T0 = this.torque * 0.6 * clamp(1 - W.om / (this.wmax * 0.3), 0, 1);
       }
-      W.om += (T0 / W.I) * dt; this.w -= (T0 / this.I) * dt;
+      W.om += (T0 / W.I) * dt;
+      if (!airborne) this.w -= (T0 / this.I) * dt; // wheelie torque only on the ground; air rotation follows the player's input
       W.om *= 1 - 0.3 * dt;
       if (W.drive) { om += W.om; nd++; }
     }
     this.rpm = nd ? clamp(-om / nd / this.wmax, -1, 1) : 0;
 
-    // --- air control
+    // --- air control: right (gas) tilts forward / clockwise, left (brake) tilts back
     if (airborne) {
-      if (gas && this.w < 6) this.w += this.air * dt;
-      if (brake && this.w > -6) this.w -= this.air * dt;
+      if (gas && this.w > -6) this.w -= this.air * dt;
+      if (brake && this.w < 6) this.w += this.air * dt;
     }
     this.w *= 1 - 0.05 * dt;
     this.vx *= 1 - 0.004 * dt;
@@ -928,9 +929,9 @@ function pause() {
   });
 }
 const REASONS = {
-  crash: ['Driver down', 'The driver took a knock. Ease off the gas before big drops and use brake to tip the nose down in the air.'],
+  crash: ['Driver down', 'The driver took a knock. Ease off the gas before big drops and press gas in the air to tip the nose down.'],
   fuel: ['Out of fuel', 'The tank ran dry. Upgrade the fuel tank or keep a steady pace between cans.'],
-  flip: ['Flipped over', 'The vehicle landed on its back. Tap brake mid-air to rotate forward.'],
+  flip: ['Flipped over', 'The vehicle landed on its back. In the air, gas rotates forward and brake rotates back.'],
 };
 function gameOver() {
   state = 'over';
@@ -1087,7 +1088,7 @@ function settings() {
       <div class="setrow"><span>Gas</span><span><kbd>→</kbd> <kbd>D</kbd> or the right pedal</span></div>
       <div class="setrow"><span>Brake / reverse</span><span><kbd>←</kbd> <kbd>A</kbd> or the left pedal</span></div>
       <div class="setrow"><span>Pause · restart</span><span><kbd>Esc</kbd> · <kbd>R</kbd></span></div>
-      <p style="font-size:14px">In the air, gas tips the nose up and brake tips it down. Land a full rotation for a flip bonus.</p>
+      <p style="font-size:14px">In the air, gas tilts the vehicle forward and brake tilts it back. Land a full rotation for a flip bonus.</p>
       ${TEST ? `<div class="setrow"><span>Test mode upgrades</span><span style="display:flex;gap:8px"><button class="btn" id="t-max">Max all</button><button class="btn" id="t-zero">Clear all</button></span></div>
       <p style="font-size:14px">Test mode keeps a separate save, so your real progress is untouched. Remove <kbd>?test</kbd> or <kbd>#test</kbd> from the address to leave it.</p>` : ''}`,
     buttons: [

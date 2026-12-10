@@ -18,8 +18,8 @@ Then browse to the printed address. Opening the file directly from disk also wor
 
 | Action | Keyboard | Touch / mouse |
 | --- | --- | --- |
-| Gas (in the air: tip nose up) | `→` `D` `↑` `W` | Right pedal |
-| Brake / reverse (in the air: tip nose down) | `←` `A` `↓` `S` | Left pedal |
+| Gas (in the air: tilt forward) | `→` `D` `↑` `W` | Right pedal |
+| Brake / reverse (in the air: tilt back) | `←` `A` `↓` `S` | Left pedal |
 | Pause | `Esc` `P` | Pause button |
 | Restart run | `R` | Pause menu |
 | Start from the garage | `Enter` | Drive button |
@@ -37,7 +37,7 @@ It uses a separate save (`mountainclimb.test.v1`), so real progress is never tou
 
 ## Features
 
-- **Physics**: rigid-body chassis with spring-damper suspension per wheel, wheel spin and inertia, load-dependent tire friction, and motor reaction torque, so hard throttle lifts the nose. The game also has air control, body/ground collisions and a fixed 600 Hz physics step.
+- **Physics**: rigid-body chassis with spring-damper suspension per wheel, wheel spin and inertia, load-dependent tire friction, and motor reaction torque, so hard throttle lifts the nose on the ground. In the air, gas tilts the vehicle forward and brake tilts it back. The game also has body/ground collisions and a fixed 600 Hz physics step.
 - **Six vehicles**: Ridgeback 4x4, Dune Hopper buggy, Trail Bike, Hay Mover tractor, Rally Hatch and Boulder Basher monster truck. Each has its own mass, drivetrain, suspension and grip.
 - **Four stages**:
   - Meadow Ridge
