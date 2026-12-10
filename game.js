@@ -107,6 +107,7 @@ const UPGRADES = [
   { id: 'fuel', name: 'Fuel tank', desc: 'Drive further between cans', icon: 'M7 3h6l2 2h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm1 2v3h5V5Z' },
 ];
 const MAX_LEVEL = 10;
+const AIR_TILT = 1.4; // global multiplier on how hard left/right rotate a vehicle in the air
 
 /* Wheel: x,y = suspension anchor in body space; L = spring rest length; the wheel hangs at (x, y - L). */
 const VEHICLES = [
@@ -346,7 +347,7 @@ class Car {
     this.trMul = 0.8 + 0.02 * lv.susp;
     this.grip = def.grip * (1 + 0.045 * lv.tires) * st.grip;
     this.fuelMax = 100 * (1 + 0.15 * lv.fuel); this.fuel = this.fuelMax;
-    this.air = def.air;
+    this.air = def.air * AIR_TILT;
     const x = 4;
     let lift = 0; for (const w of def.wheels) lift = Math.max(lift, w.r + w.L - w.y);
     this.x = x; this.y = T.heightAt(x) + lift + 0.03; this.a = 0; this.vx = 0; this.vy = 0; this.w = 0;
