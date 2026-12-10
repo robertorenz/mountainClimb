@@ -109,8 +109,7 @@ const UPGRADES = [
 const MAX_LEVEL = 10;
 const AIR_TILT = 1.12;   // global multiplier on how hard left/right rotate a vehicle in the air
 // Ground lean, as a fraction of the torque that lifts one end of the vehicle (1.0 = just balances its weight).
-const GROUND_LEAN_BACK = 1.2; // left / brake: enough to lift the nose
-const GROUND_LEAN_FWD = 0.45; // right / gas: a gentle forward lean that never lifts the rear while accelerating
+const GROUND_LEAN = 1.2; // left/right on the ground: just enough to lift the nose or the tail
 const MOTOR_PITCH = 0.25; // how much engine/brake torque pitches the body on the ground (1 = full wheelie physics)
 
 /* Wheel: x,y = suspension anchor in body space; L = spring rest length; the wheel hangs at (x, y - L). */
@@ -275,11 +274,21 @@ const save = (() => {
 window.addEventListener('hashchange', () => { if (/^#test$/i.test(location.hash) !== TEST) location.reload(); });
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* storage unavailable */ } }
 function levels(vid) { return (save.up[vid] = save.up[vid] || { engine: 0, susp: 0, tires: 0, fuel: 0 }); }
-const bestKey = (sid, vid) => sid + '|' + vid;
+/* Difficulty per run. amp: hill height, growth: how fast hills get steeper with distance (higher = faster),
+   fuelGap: spacing between fuel cans, burn: fuel use, coins: coin value multiplier. */
+const DIFFS = [
+  { id: 'easy', name: 'Easy', amp: 0.7, growth: 0.7, fuelGap: 0.8, burn: 0.85, coins: 0.75 },
+  { id: 'normal', name: 'Normal', amp: 1, growth: 1, fuelGap: 1, burn: 1, coins: 1 },
+  { id: 'hard', name: 'Hard', amp: 1.3, growth: 1.5, fuelGap: 1.25, burn: 1.15, coins: 1.5 },
+];
+const diffById = (id) => DIFFS.find((d) => d.id === id) || DIFFS[1];
+// Normal keeps the original key format so bests saved before difficulties existed still count.
+const bestKey = (sid, vid, did = 'normal') => sid + '|' + vid + (did === 'normal' ? '' : '|' + did);
 
 /* ============================================================ terrain */
 class Terrain {
-  constructor(st) {
+  constructor(st, diff = DIFFS[1]) {
+    this.diff = diff;
     this.st = st; this.X0 = -40; this.DX = 0.5; this.ys = [];
     this.base = this.raw(0);
     this.n = [0, 1];
@@ -290,8 +299,8 @@ class Terrain {
     if (x < -6) return (-6 - x) * 2.5;
     const d = Math.max(0, x - 10);
     const ramp = smooth(0, 60, d);
-    const grow = Math.min(this.st.cap, 1 + d / this.st.growth);
-    let h = (this.raw(x) - this.base) * ramp * grow;
+    const grow = Math.min(this.st.cap * this.diff.amp, 1 + (d * this.diff.growth) / this.st.growth);
+    let h = (this.raw(x) - this.base) * ramp * grow * this.diff.amp;
     if (this.st.feature === 'terrace') {
       const step = 4.5, q = h / step, fl = Math.floor(q);
       h = lerp(h, (fl + smooth(0.2, 0.8, q - fl)) * step, 0.4 * ramp);
@@ -299,7 +308,7 @@ class Terrain {
       const cell = Math.floor(x / 45);
       if (hash(cell, 901) > 0.35) {
         const cx = cell * 45 + 10 + hash(cell, 902) * 25, R = 4 + hash(cell, 903) * 6, u = Math.abs(x - cx) / R;
-        if (u < 1.6) h += R * 0.32 * (-(u < 1 ? 1 - u * u : 0) + 0.45 * Math.exp(-(((u - 1) / 0.22) ** 2)));
+        if (u < 1.8) h += R * 0.3 * this.diff.amp * smooth(40, 120, x) * (-(u < 1 ? 1 - u * u : 0) + 0.4 * Math.exp(-(((u - 1) / 0.35) ** 2)));
       }
     }
     return h;
@@ -368,7 +377,7 @@ class Car {
   get speed() { return Math.hypot(this.vx, this.vy); }
   get grounded() { return this.hullHit || this.wheels.some((w) => w.contact); }
 
-  step(dt, gas, brake, st, T) {
+  step(dt, gas, brake, tiltBack, tiltFwd, st, T) {
     const g = st.gravity;
     let c = Math.cos(this.a), s = Math.sin(this.a);
     const sx = s, sy = -c, tx = c, ty = s; // suspension axis (body down) and body forward
@@ -409,14 +418,13 @@ class Car {
     }
     this.rpm = nd ? clamp(-om / nd / this.wmax, -1, 1) : 0;
 
-    // --- tilt control: right (gas) leans forward / clockwise, left (brake) leans back / counter-clockwise.
-    // In the air: this.air. On the ground the lean is sized against the vehicle's own weight, so left can
-    // lift the nose (GROUND_LEAN_BACK > 1) while gas only leans gently and never lifts the rear when driving.
-    const wCap = airborne ? 6 : 1; // on the ground the lean rotates at most ~57°/s, so a held press stays controllable
-    const fwd = airborne ? this.air : this.liftAcc * GROUND_LEAN_FWD;
-    const back = airborne ? this.air : this.liftAcc * GROUND_LEAN_BACK;
-    if (gas && this.w > -wCap) this.w -= fwd * dt;
-    if (brake && this.w < wCap) this.w += back * dt;
+    // --- tilt control (its own keys, separate from gas/brake): tiltFwd = clockwise, tiltBack = counter-clockwise.
+    // In the air: this.air. On the ground the lean is sized against the vehicle's own weight (GROUND_LEAN > 1
+    // lifts one end) and its rotation rate is capped so a held press stays controllable.
+    const wCap = airborne ? 6 : 1;
+    const tilt = airborne ? this.air : this.liftAcc * GROUND_LEAN;
+    if (tiltFwd && !tiltBack && this.w > -wCap) this.w -= tilt * dt;
+    if (tiltBack && !tiltFwd && this.w < wCap) this.w += tilt * dt;
     this.w *= 1 - 0.05 * dt;
     this.vx *= 1 - 0.004 * dt;
 
@@ -480,15 +488,15 @@ class Car {
 
 /* ============================================================ world (one run) */
 class World {
-  constructor(st, def) {
-    this.st = st; this.def = def;
-    this.T = new Terrain(st);
+  constructor(st, def, diff = DIFFS[1]) {
+    this.st = st; this.def = def; this.diff = diff;
+    this.T = new Terrain(st, diff);
     this.car = new Car(def, levels(def.id), st, this.T);
     this.items = []; this.deco = []; this.chunk = 0; this.nextFuel = 150; this.fuelN = 0;
     this.startX = this.car.x; this.dist = 0; this.coins = 0; this.bonus = 0;
     this.popups = []; this.dead = false; this.over = false; this.reason = null; this.deadT = 0;
     this.airT = 0; this.airRot = 0; this.emptyT = 0; this.flipT = 0; this.lowWarned = false;
-    this.best = save.best[bestKey(st.id, def.id)] || 0;
+    this.best = save.best[bestKey(st.id, def.id, diff.id)] || 0;
     this.generate(this.car.x + 150);
   }
   generate(upto) {
@@ -500,7 +508,7 @@ class World {
     const fuels = [];
     while (this.nextFuel < x1) {
       if (this.nextFuel >= x0) { const x = this.nextFuel; fuels.push(x); this.items.push({ type: 'fuel', x, y: T.heightAt(x) + 0.8, got: false }); }
-      this.nextFuel += 200 + 28 * this.fuelN++;
+      this.nextFuel += (200 + 28 * this.fuelN++) * this.diff.fuelGap;
     }
     if (k >= 1 && rnd() < 0.78) {
       const cx = x0 + 4 + rnd() * 32, cols = 4 + Math.floor(rnd() * 5), rows = 1 + Math.floor(rnd() * 3);
@@ -526,13 +534,13 @@ class World {
     this.dead = true; this.reason = reason; this.deadT = 0;
     if (reason === 'crash') Sound.crash();
   }
-  step(dt, gas, brake, live) {
+  step(dt, inp, live) {
     const car = this.car, alive = live && !this.dead;
-    const g = alive && gas && car.fuel > 0, b = alive && brake;
-    car.step(dt, g, b, this.st, this.T);
+    const g = alive && inp.gas && car.fuel > 0, b = alive && inp.brake;
+    car.step(dt, g, b, alive && inp.tiltBack, alive && inp.tiltFwd, this.st, this.T);
     if (!live) return;
     if (this.dead) { this.deadT += dt; return; }
-    car.fuel = Math.max(0, car.fuel - dt * (0.95 + (g ? 2.3 : 0)) * this.def.burn);
+    car.fuel = Math.max(0, car.fuel - dt * (0.95 + (g ? 2.3 : 0)) * this.def.burn * this.diff.burn);
     if (car.crashHit(this.T)) { this.die('crash'); return; }
     const grounded = car.grounded;
     if (!grounded) { this.airT += dt; this.airRot += car.w * dt; }
@@ -571,7 +579,7 @@ class World {
       for (const W of car.wheels) if ((it.x - W.x) ** 2 + (it.y - W.y) ** 2 < (W.r + 0.35) ** 2) near = true;
       if (!near || this.dead) continue;
       it.got = true;
-      if (it.type === 'coin') { this.coins += it.v; Sound.coin(); bumpCoins(); }
+      if (it.type === 'coin') { this.coins += Math.round(it.v * this.diff.coins); Sound.coin(); bumpCoins(); }
       else { car.fuel = car.fuelMax; this.lowWarned = false; Sound.fuel(); this.popup('Fuel', 0, '#d93b2b'); }
     }
     if (this.items.length > 400) this.items = this.items.filter((it) => it.x > car.x - 40);
@@ -835,22 +843,28 @@ function updateCamera(dt) {
 }
 
 /* ============================================================ input */
-const input = { gas: false, brake: false };
-const GAS_KEYS = ['ArrowRight', 'KeyD', 'ArrowUp', 'KeyW'], BRAKE_KEYS = ['ArrowLeft', 'KeyA', 'ArrowDown', 'KeyS'];
+const input = { gas: false, brake: false, tiltBack: false, tiltFwd: false };
+const KEYMAP = {
+  ArrowUp: 'gas', KeyW: 'gas',
+  ArrowDown: 'brake', KeyS: 'brake',
+  ArrowLeft: 'tiltBack', KeyA: 'tiltBack',
+  ArrowRight: 'tiltFwd', KeyD: 'tiltFwd',
+};
+const releaseAll = () => { input.gas = input.brake = input.tiltBack = input.tiltFwd = false; };
 window.addEventListener('keydown', (e) => {
   Sound.init();
   if (modalOpen()) return;
-  if (GAS_KEYS.includes(e.code)) { input.gas = true; e.preventDefault(); }
-  else if (BRAKE_KEYS.includes(e.code)) { input.brake = true; e.preventDefault(); }
+  const act = KEYMAP[e.code];
+  if (act) { input[act] = true; e.preventDefault(); }
   else if ((e.code === 'Escape' || e.code === 'KeyP') && state === 'play') pause();
   else if (e.code === 'KeyR' && state === 'play') startRun();
   else if ((e.code === 'Enter' || e.code === 'Space') && state === 'menu' && document.activeElement === document.body) { e.preventDefault(); startRun(); }
 });
 window.addEventListener('keyup', (e) => {
-  if (GAS_KEYS.includes(e.code)) input.gas = false;
-  if (BRAKE_KEYS.includes(e.code)) input.brake = false;
+  const act = KEYMAP[e.code];
+  if (act) input[act] = false;
 });
-window.addEventListener('blur', () => { input.gas = input.brake = false; });
+window.addEventListener('blur', releaseAll);
 function bindPedal(el, key) {
   const on = (e) => { e.preventDefault(); Sound.init(); input[key] = true; el.classList.add('down'); try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ } };
   const off = () => { input[key] = false; el.classList.remove('down'); };
@@ -859,6 +873,7 @@ function bindPedal(el, key) {
   el.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 bindPedal($('#pedal-gas'), 'gas'); bindPedal($('#pedal-brake'), 'brake');
+bindPedal($('#tilt-back'), 'tiltBack'); bindPedal($('#tilt-fwd'), 'tiltFwd');
 document.addEventListener('pointerdown', () => Sound.init(), { capture: true });
 
 /* ============================================================ modal */
@@ -885,7 +900,7 @@ function modal({ title, html, buttons, onDismiss }) {
   modalRoot.querySelector('.scrim').addEventListener('click', (e) => { if (e.target.classList.contains('scrim') && onDismiss) { closeModal(); onDismiss(); } });
   modalClose = () => { document.removeEventListener('keydown', key); modalRoot.innerHTML = ''; };
   (primary || row.lastChild).focus();
-  input.gas = input.brake = false;
+  releaseAll();
 }
 function closeModal() { if (modalClose) { const f = modalClose; modalClose = null; f(); } }
 function info(title, text) { modal({ title, html: `<p>${text}</p>`, buttons: [{ label: 'OK', cls: 'primary' }], onDismiss: () => {} }); }
@@ -899,7 +914,7 @@ let toastTimer = 0;
 function toast(msg) { const el = $('#toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 1800); }
 
 function buildWorld() {
-  world = new World(stageById(save.stage), vehicleById(save.vehicle));
+  world = new World(stageById(save.stage), vehicleById(save.vehicle), diffById(save.diff));
   const S = Math.min(H / world.def.view, W / 18);
   cam.s = S; cam.x = world.car.x; cam.y = world.car.y;
 }
@@ -910,7 +925,7 @@ function startRun() {
   menu.hidden = true; hud.hidden = false; pedals.hidden = false;
   hudBest.textContent = 'Best ' + fmt(world.best) + ' m';
   save.runs++; persist();
-  if (save.runs <= 2) toast('Hold Gas (or the right arrow) to drive');
+  if (save.runs <= 2) toast('Up arrow to drive · left and right to tilt');
 }
 function toMenu() {
   closeModal();
@@ -921,7 +936,7 @@ function toMenu() {
 function bankRun() {
   const w = world, earned = w.coins + w.bonus;
   save.coins += earned;
-  const key = bestKey(w.st.id, w.def.id), prev = save.best[key] || 0, isBest = w.dist > prev + 0.5;
+  const key = bestKey(w.st.id, w.def.id, w.diff.id), prev = save.best[key] || 0, isBest = w.dist > prev + 0.5;
   if (isBest) save.best[key] = Math.round(w.dist);
   persist();
   return { earned, isBest, prev };
@@ -941,9 +956,9 @@ function pause() {
   });
 }
 const REASONS = {
-  crash: ['Driver down', 'The driver took a knock. Ease off the gas before big drops and press gas in the air to tip the nose down.'],
+  crash: ['Driver down', 'The driver took a knock. Ease off the gas before big drops and tilt forward in the air to bring the nose down.'],
   fuel: ['Out of fuel', 'The tank ran dry. Upgrade the fuel tank or keep a steady pace between cans.'],
-  flip: ['Flipped over', 'The vehicle landed on its back. In the air, gas rotates forward and brake rotates back.'],
+  flip: ['Flipped over', 'The vehicle landed on its back. Use left and right in the air to land on your wheels.'],
 };
 function gameOver() {
   state = 'over';
@@ -969,9 +984,11 @@ function gameOver() {
 function renderMenu() {
   $('#bank').textContent = fmt(save.coins);
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
-  const st = stageById(save.stage), v = vehicleById(save.vehicle);
+  const st = stageById(save.stage), v = vehicleById(save.vehicle), df = diffById(save.diff);
   $('#sel-label').textContent = st.name + ' · ' + v.name;
-  $('#best').textContent = fmt(save.best[bestKey(st.id, v.id)] || 0) + ' m';
+  $('#best').textContent = fmt(save.best[bestKey(st.id, v.id, df.id)] || 0) + ' m';
+  document.querySelectorAll('#diff button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.diff === df.id)));
+  $('#diff-note').textContent = df.coins === 1 ? 'Standard hills and fuel' : `Coins ×${df.coins}`;
   const box = $('#cards');
   box.innerHTML = '';
   if (tab === 'stage') STAGES.forEach((s) => box.appendChild(stageCard(s)));
@@ -983,7 +1000,7 @@ function stageCard(s) {
   const owned = save.stages.includes(s.id), sel = save.stage === s.id;
   const el = document.createElement('button');
   el.className = 'card' + (sel ? ' sel' : '');
-  const bestAny = Math.max(0, ...VEHICLES.map((v) => save.best[bestKey(s.id, v.id)] || 0));
+  const bestAny = Math.max(0, ...VEHICLES.map((v) => save.best[bestKey(s.id, v.id, diffById(save.diff).id)] || 0));
   el.innerHTML = `<canvas width="380" height="184"></canvas><h3></h3><p></p>
     <div class="foot">${owned ? `<span>Best ${fmt(bestAny)} m</span>` + (sel ? '<span class="tag on">Selected</span>' : '<span class="tag">Select</span>') : '<span>Locked</span>' + priceTag(s.price)}</div>`;
   el.querySelector('h3').textContent = s.name; el.querySelector('p').textContent = s.note;
@@ -1090,6 +1107,9 @@ function drawVehicleThumb(canvas, d) {
   c.restore();
 }
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => { Sound.click(); tab = b.dataset.tab; renderMenu(); $('#cards').scrollLeft = 0; }));
+document.querySelectorAll('#diff button').forEach((b) => b.addEventListener('click', () => {
+  Sound.click(); save.diff = b.dataset.diff; persist(); buildWorld(); renderMenu();
+}));
 $('#btn-drive').addEventListener('click', () => { Sound.init(); startRun(); });
 $('#btn-pause').addEventListener('click', pause);
 $('#btn-settings').addEventListener('click', settings);
@@ -1097,10 +1117,11 @@ function settings() {
   modal({
     title: 'Settings',
     html: `<div class="setrow"><span>Sound</span><button class="switch" id="sw-sound" role="switch" aria-checked="${save.sound}" aria-label="Sound"></button></div>
-      <div class="setrow"><span>Gas</span><span><kbd>→</kbd> <kbd>D</kbd> or the right pedal</span></div>
-      <div class="setrow"><span>Brake / reverse</span><span><kbd>←</kbd> <kbd>A</kbd> or the left pedal</span></div>
+      <div class="setrow"><span>Gas</span><span><kbd>↑</kbd> <kbd>W</kbd> or the Gas pedal</span></div>
+      <div class="setrow"><span>Brake / reverse</span><span><kbd>↓</kbd> <kbd>S</kbd> or the Brake pedal</span></div>
+      <div class="setrow"><span>Tilt back · forward</span><span><kbd>←</kbd> <kbd>A</kbd> · <kbd>→</kbd> <kbd>D</kbd> or the tilt buttons</span></div>
       <div class="setrow"><span>Pause · restart</span><span><kbd>Esc</kbd> · <kbd>R</kbd></span></div>
-      <p style="font-size:14px">In the air, gas tilts forward and brake tilts back. On the ground, brake lifts the nose and gas leans gently forward. Land a full rotation for a flip bonus.</p>
+      <p style="font-size:14px">Tilt works in the air and on the ground: tilt back to lift the nose into a wheelie, tilt forward to bring it down. Land a full rotation for a flip bonus.</p>
       ${TEST ? `<div class="setrow"><span>Test mode upgrades</span><span style="display:flex;gap:8px"><button class="btn" id="t-max">Max all</button><button class="btn" id="t-zero">Clear all</button></span></div>
       <p style="font-size:14px">Test mode keeps a separate save, so your real progress is untouched. Remove <kbd>?test</kbd> or <kbd>#test</kbd> from the address to leave it.</p>` : ''}`,
     buttons: [
@@ -1144,7 +1165,7 @@ function frame(now) {
     acc += dt;
     const live = state === 'play' || state === 'over';
     let n = 0;
-    while (acc >= STEP && n < 40) { world.step(STEP, input.gas, input.brake, state === 'play'); acc -= STEP; n++; }
+    while (acc >= STEP && n < 40) { world.step(STEP, input, state === 'play'); acc -= STEP; n++; }
     if (n >= 40) acc = 0;
     if (live) world.update(dt);
     if (state === 'play' && world.dead && world.deadT > 1.4) gameOver();

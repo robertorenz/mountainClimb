@@ -18,8 +18,10 @@ Then browse to the printed address. Opening the file directly from disk also wor
 
 | Action | Keyboard | Touch / mouse |
 | --- | --- | --- |
-| Gas (also leans forward) | `→` `D` `↑` `W` | Right pedal |
-| Brake / reverse (also tilts back, lifting the nose) | `←` `A` `↓` `S` | Left pedal |
+| Gas | `↑` `W` | Gas pedal |
+| Brake / reverse | `↓` `S` | Brake pedal |
+| Tilt back (counter-clockwise) | `←` `A` | Tilt back button |
+| Tilt forward (clockwise) | `→` `D` | Tilt forward button |
 | Pause | `Esc` `P` | Pause button |
 | Restart run | `R` | Pause menu |
 | Start from the garage | `Enter` | Drive button |
@@ -37,13 +39,14 @@ It uses a separate save (`mountainclimb.test.v1`), so real progress is never tou
 
 ## Features
 
-- **Physics**: rigid-body chassis with spring-damper suspension per wheel, wheel spin and inertia, load-dependent tire friction, and a softened motor reaction torque on the ground. In the air, gas tilts the vehicle forward and brake tilts it back. On the ground, brake lifts the nose into a wheelie and gas leans gently forward (`AIR_TILT`, `GROUND_LEAN_BACK`, `GROUND_LEAN_FWD` and `MOTOR_PITCH` in `game.js`). The game also has body/ground collisions and a fixed 600 Hz physics step.
+- **Physics**: rigid-body chassis with spring-damper suspension per wheel, wheel spin and inertia, load-dependent tire friction, and a softened motor reaction torque on the ground. Tilt has its own keys, separate from gas and brake: it rotates the vehicle freely in the air and lifts the nose or tail on the ground (`AIR_TILT`, `GROUND_LEAN` and `MOTOR_PITCH` in `game.js`). The game also has body/ground collisions and a fixed 600 Hz physics step.
 - **Six vehicles**: Ridgeback 4x4, Dune Hopper buggy, Trail Bike, Hay Mover tractor, Rally Hatch and Boulder Basher monster truck. Each has its own mass, drivetrain, suspension and grip.
 - **Four stages**:
   - Meadow Ridge
   - Red Canyon (terraced mesas)
   - Glacier Pass (low grip)
   - Lunar Basin (low gravity, craters)
+- **Difficulty**: Easy, Normal or Hard for every stage. Hard has steeper hills that ramp up faster, sparser fuel and faster burn, and pays ×1.5 coins. Easy is gentler and pays ×0.75. Best distances are kept per difficulty.
 - **Progression**: four upgrades per vehicle (engine, suspension, tires, fuel tank) with 10 levels each. Best distance is saved per stage and vehicle.
 - **Scoring**: coins in tiers of 5, 25, 100 and 500 that grow with distance, fuel cans spaced further apart as you go, and bonuses for flips and air time.
 - **Endings**: a run ends when the driver is down, you run out of fuel, or the vehicle lands on its back.
@@ -62,6 +65,7 @@ It uses a separate save (`mountainclimb.test.v1`), so real progress is never tou
 
 All balance values live in data tables at the top of `game.js`:
 
+- `DIFFS`: per-difficulty hill height, steepening rate, fuel spacing, fuel burn and coin multiplier
 - `STAGES`: gravity, grip, terrain octaves, difficulty growth, colours
 - `VEHICLES`: mass, inertia, torque, top wheel speed, suspension, wheel layout, collision hull, crash points, drawing
 - `UPGRADES` and `upgradeCost()`: upgrade effects and prices
