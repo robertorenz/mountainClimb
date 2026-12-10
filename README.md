@@ -48,7 +48,7 @@ It uses a separate save (`mountainclimb.test.v1`), so real progress is never tou
   - Glacier Pass (low grip)
   - Lunar Basin (low gravity, craters)
 - **2D or 2.5D view**: pick on the start screen (or press `V`). 2.5D gives the track depth, a lit road surface and solid-looking vehicles; the physics are identical in both views.
-- **Difficulty**: Easy, Normal or Hard for every stage. Hard has much taller hills that steepen faster, rough bumpy ground with sharp ridges and jump kickers, sparser fuel and faster burn, and pays ×2 coins. Easy is gentler and pays ×0.75. Best distances are kept per difficulty.
+- **Difficulty**: Easy, Normal, Hard or Harder for every stage. Hard has much taller hills that steepen faster, rough bumpy ground with sharp ridges and jump kickers, sparser fuel and faster burn, and pays ×2 coins. Harder pushes all of that further (climbs past 70°, fuel cans 60% further apart) and pays ×3. Easy is gentler and pays ×0.75. Best distances are kept per difficulty.
 - **Progression**: four upgrades per vehicle (engine, suspension, tires, fuel tank) with 10 levels each. Best distance is saved per stage and vehicle.
 - **Scoring**: coins in tiers of 5, 25, 100 and 500 that grow with distance, fuel cans spaced further apart as you go, and bonuses for flips and air time.
 - **Endings**: a run ends when the driver is down, you run out of fuel, or the vehicle lands on its back.

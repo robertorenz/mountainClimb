@@ -282,6 +282,7 @@ const DIFFS = [
   { id: 'easy', name: 'Easy', amp: 0.7, growth: 0.7, rough: 0.8, ridges: 0, fuelGap: 0.8, burn: 0.85, coins: 0.75 },
   { id: 'normal', name: 'Normal', amp: 1, growth: 1, rough: 1, ridges: 0, fuelGap: 1, burn: 1, coins: 1 },
   { id: 'hard', name: 'Hard', amp: 1.35, growth: 1.9, rough: 1.5, ridges: 0.7, fuelGap: 1.4, burn: 1.25, coins: 2 },
+  { id: 'harder', name: 'Harder', amp: 1.55, growth: 2.4, rough: 1.8, ridges: 1.0, fuelGap: 1.6, burn: 1.4, coins: 3 },
 ];
 const diffById = (id) => DIFFS.find((d) => d.id === id) || DIFFS[1];
 // Normal keeps the original key format so bests saved before difficulties existed still count.

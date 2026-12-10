@@ -126,10 +126,11 @@ button:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
 .up .btn { width: 100%; }
 
 .go { display: flex; flex-direction: column; justify-content: space-between; gap: 10px; min-width: 200px; }
-.diff { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; background: var(--soft); border-radius: 12px; }
+.diff { display: grid; grid-template-columns: repeat(4, auto); gap: 3px; padding: 3px; background: var(--soft); border-radius: 12px; }
 .diff button { min-height: 40px; border-radius: 9px; font-weight: 700; font-size: 14px; color: var(--ink2); padding: 0 10px; }
 .diff button[aria-checked="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgba(10, 25, 35, .18); }
 .diff button[data-diff="hard"][aria-checked="true"] { color: var(--red); }
+.diff button[data-diff="harder"][aria-checked="true"] { background: var(--red); color: #fff; }
 .diff button[data-diff="easy"][aria-checked="true"] { color: var(--green); }
 .go-info { display: flex; flex-direction: column; gap: 2px; font-size: 14px; color: var(--ink2); }
 #sel-label { font-weight: 700; color: var(--ink); font-size: 15px; }
