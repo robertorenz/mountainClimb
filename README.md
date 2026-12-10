@@ -6,7 +6,9 @@ Plain HTML, CSS and JavaScript, with no build step and no dependencies.
 
 ## Play
 
-Open `index.html` through any static web server, for example:
+**Play online: https://robertorenz.github.io/mountainClimb/** (test mode: https://robertorenz.github.io/mountainClimb/?test)
+
+To run it locally, open `index.html` through any static web server, for example:
 
 ```sh
 npx http-server .        # or: python -m http.server
