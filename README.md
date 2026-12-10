@@ -22,6 +22,17 @@ Then browse to the printed address. Opening the file directly from disk also wor
 | Restart run | `R` | Pause menu |
 | Start from the garage | `Enter` | Drive button |
 
+### Test mode
+
+Add `?test` to the address (for example `index.html?test`), or `#test` on the hosted artifact. Test mode:
+
+- unlocks every stage and vehicle
+- tops coins up to 9,999,999
+- adds **Max all** and **Clear all** upgrade buttons under Settings
+- shows a "Test mode" badge
+
+It uses a separate save (`mountainclimb.test.v1`), so real progress is never touched. Remove the flag to go back.
+
 ## Features
 
 - **Physics**: rigid-body chassis with spring-damper suspension per wheel, wheel spin and inertia, load-dependent tire friction, and motor reaction torque, so hard throttle lifts the nose. The game also has air control, body/ground collisions and a fixed 600 Hz physics step.

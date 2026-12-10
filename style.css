@@ -63,6 +63,7 @@ button:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
 .brand { display: flex; align-items: center; gap: 10px; background: var(--panel); padding: 8px 18px 8px 12px; border-radius: 16px; box-shadow: var(--shadow); }
 .brand svg { width: 40px; height: 27px; }
 .brand h1 { margin: 0; font-size: clamp(20px, 3vw, 28px); font-weight: 800; letter-spacing: -.01em; line-height: 1.05; }
+.test-badge { font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--ink); color: #fff; white-space: nowrap; }
 .top-right { display: flex; gap: 10px; align-items: center; }
 
 .sheet {

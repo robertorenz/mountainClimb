@@ -254,11 +254,20 @@ const stageById = (id) => STAGES.find((s) => s.id === id) || STAGES[0];
 const upgradeCost = (v, lvl) => Math.round(v.upBase * Math.pow(1.55, lvl) / 50) * 50;
 
 /* ============================================================ save */
-const SAVE_KEY = 'mountainclimb.save.v1';
+/* Test mode (?test or #test): everything unlocked, endless coins, kept in a separate sandbox save. */
+const TEST = /[?&]test\b/i.test(location.search) || /^#test$/i.test(location.hash);
+const SAVE_KEY = TEST ? 'mountainclimb.test.v1' : 'mountainclimb.save.v1';
 const save = (() => {
   const base = { coins: 300, stage: 'meadow', vehicle: 'ridgeback', stages: ['meadow'], vehicles: ['ridgeback'], up: {}, best: {}, sound: true, runs: 0 };
-  try { return Object.assign(base, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { return base; }
+  let s;
+  try { s = Object.assign(base, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { s = base; }
+  if (TEST) {
+    s.stages = STAGES.map((x) => x.id); s.vehicles = VEHICLES.map((x) => x.id);
+    s.coins = Math.max(s.coins, 9999999); s.runs = Math.max(s.runs, 3);
+  }
+  return s;
 })();
+window.addEventListener('hashchange', () => { if (/^#test$/i.test(location.hash) !== TEST) location.reload(); });
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* storage unavailable */ } }
 function levels(vid) { return (save.up[vid] = save.up[vid] || { engine: 0, susp: 0, tires: 0, fuel: 0 }); }
 const bestKey = (sid, vid) => sid + '|' + vid;
@@ -1078,7 +1087,9 @@ function settings() {
       <div class="setrow"><span>Gas</span><span><kbd>→</kbd> <kbd>D</kbd> or the right pedal</span></div>
       <div class="setrow"><span>Brake / reverse</span><span><kbd>←</kbd> <kbd>A</kbd> or the left pedal</span></div>
       <div class="setrow"><span>Pause · restart</span><span><kbd>Esc</kbd> · <kbd>R</kbd></span></div>
-      <p style="font-size:14px">In the air, gas tips the nose up and brake tips it down. Land a full rotation for a flip bonus.</p>`,
+      <p style="font-size:14px">In the air, gas tips the nose up and brake tips it down. Land a full rotation for a flip bonus.</p>
+      ${TEST ? `<div class="setrow"><span>Test mode upgrades</span><span style="display:flex;gap:8px"><button class="btn" id="t-max">Max all</button><button class="btn" id="t-zero">Clear all</button></span></div>
+      <p style="font-size:14px">Test mode keeps a separate save, so your real progress is untouched. Remove <kbd>?test</kbd> or <kbd>#test</kbd> from the address to leave it.</p>` : ''}`,
     buttons: [
       { label: 'Reset progress', cls: 'danger', onClick: confirmReset },
       { label: 'Done', cls: 'primary' },
@@ -1087,6 +1098,12 @@ function settings() {
   });
   const sw = $('#sw-sound');
   sw.addEventListener('click', () => { save.sound = !save.sound; sw.setAttribute('aria-checked', save.sound); Sound.init(); Sound.setOn(save.sound); persist(); });
+  const setAll = (lv) => {
+    for (const v of VEHICLES) { const l = levels(v.id); for (const u of UPGRADES) l[u.id] = lv; }
+    persist(); buildWorld(); renderMenu(); Sound.click();
+    toast(lv ? 'All vehicles fully upgraded' : 'All upgrades cleared');
+  };
+  if (TEST) { $('#t-max').addEventListener('click', () => setAll(MAX_LEVEL)); $('#t-zero').addEventListener('click', () => setAll(0)); }
 }
 function confirmReset() {
   modal({
@@ -1097,6 +1114,7 @@ function confirmReset() {
       { label: 'Reset', cls: 'danger', onClick: () => {
         try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
         Object.assign(save, { coins: 300, stage: 'meadow', vehicle: 'ridgeback', stages: ['meadow'], vehicles: ['ridgeback'], up: {}, best: {}, runs: 0 });
+        if (TEST) Object.assign(save, { coins: 9999999, stages: STAGES.map((x) => x.id), vehicles: VEHICLES.map((x) => x.id), runs: 3 });
         persist(); buildWorld(); renderMenu();
       } },
     ],
@@ -1133,6 +1151,12 @@ function frame(now) {
     Sound.engine(world.car.rpm, active && input.gas && world.car.fuel > 0 ? 1 : 0, active);
   }
   requestAnimationFrame(frame);
+}
+
+if (TEST) {
+  const b = document.createElement('span');
+  b.className = 'test-badge'; b.textContent = 'Test mode';
+  $('.brand').appendChild(b);
 }
 
 /* small hook for debugging from the console */
