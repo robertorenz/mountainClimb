@@ -108,7 +108,8 @@ const UPGRADES = [
 ];
 const MAX_LEVEL = 10;
 const AIR_TILT = 1.12;   // global multiplier on how hard left/right rotate a vehicle in the air
-const GROUND_TILT = 0.6; // lean strength on the ground, as a fraction of the air tilt
+const GROUND_TILT = 0.75; // lean strength on the ground, as a fraction of the air tilt
+const MOTOR_PITCH = 0.25; // how much engine/brake torque pitches the body on the ground (1 = full wheelie physics)
 
 /* Wheel: x,y = suspension anchor in body space; L = spring rest length; the wheel hangs at (x, y - L). */
 const VEHICLES = [
@@ -396,7 +397,8 @@ class Car {
         else if (W.drive) T0 = this.torque * 0.6 * clamp(1 - W.om / (this.wmax * 0.3), 0, 1);
       }
       W.om += (T0 / W.I) * dt;
-      if (!airborne) this.w -= (T0 / this.I) * dt; // wheelie torque only on the ground; air rotation follows the player's input
+      // motor/brake reaction pitches the body only on the ground, and only partly, so the player's lean input wins
+      if (!airborne) this.w -= ((T0 * MOTOR_PITCH) / this.I) * dt;
       W.om *= 1 - 0.3 * dt;
       if (W.drive) { om += W.om; nd++; }
     }
